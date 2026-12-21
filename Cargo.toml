@@ -1,0 +1,19 @@
+[package]
+name = "rust-studio"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "rust-studio"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.29"
+egui = "0.29"
+walkdir = "2"
+fuzzy-matcher = "0.3"
+notify = "6"
+rfd = "0.13"
+
+[profile.release]
+opt-level = 3
