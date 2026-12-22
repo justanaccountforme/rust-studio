@@ -256,12 +256,10 @@ impl App {
     }
 
     fn should_show_log_line(&self, line: &str) -> bool {
-        // Sadece logcat akışından gelen satırları filtrele
         let Some(rest) = line.strip_prefix("[logcat] ") else {
-            return true; // Diğer komut çıktıları her zaman görünür
+            return true;
         };
 
-        // Tag filtresi
         if !self.logcat_filter.is_empty()
             && !rest
                 .to_lowercase()
@@ -270,7 +268,6 @@ impl App {
             return false;
         }
 
-        // Seviye filtresi: logcat satırları genellikle "D/Tag", "I/Tag", "W/Tag", "E/Tag", "V/Tag" ile başlar
         let level_char = rest.chars().next();
         match self.logcat_level {
             LogLevel::All => true,
@@ -352,8 +349,48 @@ impl App {
         node.children = Some(kids);
     }
 
+    /// Get file icon and color based on file extension
+    fn file_icon_and_color(path: &Path) -> (&'static str, egui::Color32) {
+        if path.is_dir() {
+            return ("📁", egui::Color32::from_rgb(0x66, 0xD9, 0xEF)); // Blue for folders
+        }
+
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str().map(|s| s.to_lowercase()));
+        match ext.as_deref() {
+            Some("kt") | Some("kts") => ("🟣", egui::Color32::from_rgb(0xA9, 0x7B, 0xF5)), // Purple for Kotlin
+            Some("gradle") => ("🐘", egui::Color32::from_rgb(0x0D, 0x9B, 0xE5)), // Blue for Gradle
+            Some("java") => ("☕", egui::Color32::from_rgb(0xF8, 0x98, 0x20)),   // Orange for Java
+            Some("xml") => ("📄", egui::Color32::from_rgb(0xE8, 0x7D, 0x3E)),    // Orange for XML
+            Some("rs") => ("🦀", egui::Color32::from_rgb(0xDE, 0x4D, 0x3E)),     // Red for Rust
+            Some("json") => ("📋", egui::Color32::from_rgb(0xF0, 0xDB, 0x4F)),   // Yellow for JSON
+            Some("toml") => ("⚙️", egui::Color32::from_rgb(0x9C, 0x42, 0xF5)),   // Purple for TOML
+            Some("md") | Some("markdown") => ("📝", egui::Color32::from_rgb(0x66, 0xD9, 0xEF)), // Blue for Markdown
+            Some("txt") => ("📄", egui::Color32::from_rgb(0x80, 0x80, 0x80)), // Gray for text
+            Some("ktm") | Some("ktx") => ("🟣", egui::Color32::from_rgb(0xA9, 0x7B, 0xF5)),
+            Some("png") | Some("jpg") | Some("jpeg") | Some("webp") | Some("svg") => {
+                ("🖼️", egui::Color32::from_rgb(0xF5, 0xA6, 0x23))
+            }
+            Some("class") => ("☕", egui::Color32::from_rgb(0xF8, 0x98, 0x20)),
+            Some("jar") | Some("aar") => ("📦", egui::Color32::from_rgb(0xFF, 0xBB, 0x33)),
+            Some("apk") => ("📱", egui::Color32::from_rgb(0x6A, 0x87, 0x59)),
+            Some("so") => ("⚙️", egui::Color32::from_rgb(0xBB, 0x64, 0xBB)),
+            Some("properties") => ("📋", egui::Color32::from_rgb(0xF0, 0xDB, 0x4F)),
+            Some("yml") | Some("yaml") => ("⚙️", egui::Color32::from_rgb(0x9C, 0x42, 0xF5)),
+            _ => ("📄", egui::Color32::from_rgb(0x80, 0x80, 0x80)),
+        }
+    }
+
     pub fn render_tree(ui: &mut egui::Ui, app: &mut App) {
-        ui.heading("📁 Dosya Gezgini");
+        ui.horizontal(|ui| {
+            ui.heading(
+                egui::RichText::new("📁  Project")
+                    .font(egui::FontId::new(14.0, egui::FontFamily::Proportional))
+                    .color(egui::Color32::from_rgb(0xA9, 0xB7, 0xC6))
+                    .strong(),
+            );
+        });
         ui.separator();
         egui::ScrollArea::vertical()
             .auto_shrink([false; 2])
@@ -371,7 +408,20 @@ impl App {
                 }
             });
         if app.root.is_none() {
-            ui.label("Kök klasör seçilmedi.");
+            ui.vertical_centered(|ui| {
+                ui.add_space(20.0);
+                ui.label(
+                    egui::RichText::new("📁  Klasör seçilmedi")
+                        .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
+                        .color(egui::Color32::from_rgb(0x80, 0x80, 0x80)),
+                );
+                ui.add_space(8.0);
+                if ui.button("📁  Klasör Aç (Ctrl+O)").clicked() {
+                    if let Some(rfd) = rfd::FileDialog::new().pick_folder() {
+                        app.set_root(rfd);
+                    }
+                }
+            });
         }
     }
 
@@ -390,52 +440,116 @@ impl App {
         let is_active =
             active_tab.is_some_and(|i| open_files.get(i).is_some_and(|(p, _)| p == &node.path));
 
+        // Extract file name before closure to avoid borrow issues
+        let file_name = node
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let is_dir = node.is_dir;
+
         ui.horizontal(|ui| {
             ui.add_space(depth as f32 * 16.0);
 
-            if has_children {
+            if is_dir {
                 let arrow = if is_expanded { "▾" } else { "▸" };
-                let label = format!(
-                    "{} {}",
-                    arrow,
-                    node.path.file_name().unwrap_or_default().to_string_lossy()
-                );
-                let res = ui.selectable_label(is_active || is_open, label);
-                if res.clicked() {
-                    if is_expanded {
-                        expanded.remove(&node.path);
+
+                // Folder row with icon
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    let arrow_label = egui::RichText::new(arrow)
+                        .font(egui::FontId::new(11.0, egui::FontFamily::Monospace))
+                        .color(if is_active || is_open {
+                            egui::Color32::from_rgb(0x66, 0xD9, 0xEF)
+                        } else {
+                            egui::Color32::from_rgb(0x80, 0x80, 0x80)
+                        });
+                    ui.label(arrow_label);
+
+                    let folder_icon = egui::RichText::new("📁")
+                        .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
+                        .color(egui::Color32::from_rgb(0x66, 0xD9, 0xEF));
+                    ui.label(folder_icon);
+
+                    let label_color = if is_active || is_open {
+                        egui::Color32::from_rgb(0x66, 0xD9, 0xEF)
                     } else {
-                        expanded.insert(node.path.clone());
-                        Self::load_children(node);
+                        egui::Color32::from_rgb(0xA9, 0xB7, 0xC6)
+                    };
+                    let label = egui::RichText::new(&file_name)
+                        .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
+                        .color(label_color)
+                        .strong();
+
+                    let res = ui.selectable_label(is_active || is_open, label);
+                    if res.clicked() {
+                        if is_expanded {
+                            expanded.remove(&node.path);
+                        } else {
+                            expanded.insert(node.path.clone());
+                            Self::load_children(node);
+                        }
                     }
-                }
+                });
             } else {
+                // File row with icon and color
+                let (icon, icon_color) = Self::file_icon_and_color(&node.path);
                 let dot = if is_active { "● " } else { "" };
-                let label = format!(
-                    "{}{}",
-                    dot,
-                    node.path.file_name().unwrap_or_default().to_string_lossy()
-                );
-                let res = ui.selectable_label(is_active, label);
-                if res.clicked() {
-                    if let Some(pos) = open_files.iter().position(|(p, _)| p == &node.path) {
-                        *active_tab = Some(pos);
+
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+
+                    let icon_text = egui::RichText::new(icon)
+                        .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
+                        .color(icon_color);
+                    ui.label(icon_text);
+
+                    let dot_color = if is_active {
+                        egui::Color32::from_rgb(0x6A, 0x87, 0x59)
                     } else {
-                        let content = match std::fs::read_to_string(&node.path) {
-                            Ok(c) => c,
-                            Err(e) => {
-                                log.push_str(&format!("Okunamadı: {}\n", e));
-                                return;
-                            }
-                        };
-                        open_files.push((node.path.clone(), content));
-                        *active_tab = Some(open_files.len() - 1);
+                        egui::Color32::from_rgb(0x80, 0x80, 0x80)
+                    };
+                    let dot_text = egui::RichText::new(dot)
+                        .font(egui::FontId::new(10.0, egui::FontFamily::Monospace))
+                        .color(dot_color);
+                    ui.label(dot_text);
+
+                    let label_color = if is_active {
+                        egui::Color32::from_rgb(0x6A, 0x87, 0x59)
+                    } else if is_open {
+                        egui::Color32::from_rgb(0x66, 0xD9, 0xEF)
+                    } else {
+                        egui::Color32::from_rgb(0xA9, 0xB7, 0xC6)
+                    };
+
+                    let res = ui.selectable_label(is_active, "");
+                    if res.clicked() {
+                        if let Some(pos) = open_files.iter().position(|(p, _)| p == &node.path) {
+                            *active_tab = Some(pos);
+                        } else {
+                            let content = match std::fs::read_to_string(&node.path) {
+                                Ok(c) => c,
+                                Err(e) => {
+                                    log.push_str(&format!("Okunamadı: {}\n", e));
+                                    return;
+                                }
+                            };
+                            open_files.push((node.path.clone(), content));
+                            *active_tab = Some(open_files.len() - 1);
+                        }
                     }
-                }
-                if res.double_clicked() {
-                    Self::open_external(&node.path);
-                    log.push_str(&format!("Açıldı (dış): {}\n", node.path.display()));
-                }
+                    if res.double_clicked() {
+                        Self::open_external(&node.path);
+                        log.push_str(&format!("Açıldı (dış): {}\n", node.path.display()));
+                    }
+
+                    // Show filename next to icon
+                    let name_label = egui::RichText::new(&file_name)
+                        .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
+                        .color(label_color);
+                    ui.label(name_label);
+                });
             }
         });
 
