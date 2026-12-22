@@ -34,9 +34,11 @@ pub fn render_log(ui: &mut egui::Ui, app: &mut App) {
 
     ui.separator();
 
+    // Render log lines as selectable labels for mouse selection
     egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .stick_to_bottom(true)
+        .max_height(f32::INFINITY)
         .show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
 
@@ -48,18 +50,37 @@ pub fn render_log(ui: &mut egui::Ui, app: &mut App) {
                     ui.spacing_mut().item_spacing = egui::vec2(4.0, 0.0);
 
                     if !prefix.is_empty() {
-                        ui.label(
-                            egui::RichText::new(prefix)
+                        let prefix_clone = prefix.clone();
+                        let line_clone = line.to_string();
+                        let label = ui.selectable_label(
+                            false,
+                            egui::RichText::new(&prefix)
                                 .font(egui::FontId::new(11.0, egui::FontFamily::Monospace))
                                 .color(color),
                         );
+                        label.context_menu(|ui| {
+                            if ui.button("Kopyala").clicked() {
+                                ui.output_mut(|o| {
+                                    o.copied_text = format!("{}{}", prefix_clone, line_clone)
+                                });
+                                ui.close_menu();
+                            }
+                        });
                     }
 
-                    ui.label(
-                        egui::RichText::new(content)
+                    let content_clone = content.clone();
+                    let label = ui.selectable_label(
+                        false,
+                        egui::RichText::new(&content)
                             .font(egui::FontId::new(11.0, egui::FontFamily::Monospace))
                             .color(egui::Color32::from_rgb(0xA9, 0xB7, 0xC6)),
                     );
+                    label.context_menu(|ui| {
+                        if ui.button("Kopyala").clicked() {
+                            ui.output_mut(|o| o.copied_text = content_clone);
+                            ui.close_menu();
+                        }
+                    });
                 });
             }
         });
