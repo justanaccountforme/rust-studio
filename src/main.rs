@@ -2,9 +2,11 @@ mod app;
 mod build_deploy;
 mod editor;
 mod fuzzy;
+mod git_panel;
 mod log;
 mod settings;
 mod syntax;
+mod terminal;
 
 use crate::app::App;
 use crate::settings::{load_settings, save_settings};
@@ -24,6 +26,15 @@ impl eframe::App for App {
                 self.set_root(rfd);
             }
         }
+        if ctx.input(|i| i.key_pressed(egui::Key::T) && i.modifiers.ctrl) {
+            self.show_terminal = !self.show_terminal;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::G) && i.modifiers.ctrl) {
+            self.show_git = !self.show_git;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::B) && i.modifiers.ctrl) {
+            self.show_build_deploy = !self.show_build_deploy;
+        }
 
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
@@ -39,6 +50,16 @@ impl eframe::App for App {
                     self.fuzzy_results.clear();
                 }
                 ui.separator();
+                if ui.button("🔨  Build/Deploy (Ctrl+B)").clicked() {
+                    self.show_build_deploy = !self.show_build_deploy;
+                }
+                if ui.button("🖥  Terminal (Ctrl+T)").clicked() {
+                    self.show_terminal = !self.show_terminal;
+                }
+                if ui.button("🔀  Git (Ctrl+G)").clicked() {
+                    self.show_git = !self.show_git;
+                }
+                ui.separator();
                 ui.label("Ctrl+S: Kaydet  |  Çift tık: Dış editörde aç  |  F1: Yardım");
             });
         });
@@ -49,6 +70,36 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 app::App::render_tree(ui, self);
             });
+
+        // Right side panels - Build/Deploy, Terminal, Git
+        let right_panel_width = 340.0;
+
+        if self.show_build_deploy {
+            egui::SidePanel::right("build_deploy_panel")
+                .default_width(right_panel_width)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    build_deploy::render_build_deploy(ui, self);
+                });
+        }
+
+        if self.show_terminal {
+            egui::SidePanel::right("terminal_panel")
+                .default_width(right_panel_width)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    terminal::render_terminal(ui, self);
+                });
+        }
+
+        if self.show_git {
+            egui::SidePanel::right("git_panel")
+                .default_width(right_panel_width)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    git_panel::render_git(ui, self);
+                });
+        }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.root.is_none() {
@@ -66,14 +117,6 @@ impl eframe::App for App {
             });
 
         fuzzy::render_fuzzy(ctx, self);
-
-        egui::Window::new("🔧 Build / Deploy")
-            .default_pos([300.0, 50.0])
-            .default_size([350.0, 550.0])
-            .resizable(true)
-            .show(ctx, |ui| {
-                build_deploy::render_build_deploy(ui, self);
-            });
 
         // Pencere boyutunu hatırla
         let rect = ctx.screen_rect();
@@ -147,7 +190,7 @@ fn render_welcome(ui: &mut egui::Ui, app: &mut App) {
                 }
                 ui.end_row();
 
-                ui.label(egui::RichText::new("🔧  Build:")
+                ui.label(egui::RichText::new("🔨  Build:")
                     .color(egui::Color32::from_rgb(0xE2, 0xE8, 0xF0))
                     .strong());
                 if ui.button("Gradle Build (Ctrl+B)").clicked() {
@@ -173,6 +216,22 @@ fn render_welcome(ui: &mut egui::Ui, app: &mut App) {
                     app.refresh_adb_devices();
                 }
                 ui.end_row();
+
+                ui.label(egui::RichText::new("🖥  Terminal:")
+                    .color(egui::Color32::from_rgb(0xE2, 0xE8, 0xF0))
+                    .strong());
+                if ui.button("Terminal Aç (Ctrl+T)").clicked() {
+                    app.show_terminal = true;
+                }
+                ui.end_row();
+
+                ui.label(egui::RichText::new("🔀  Git:")
+                    .color(egui::Color32::from_rgb(0xE2, 0xE8, 0xF0))
+                    .strong());
+                if ui.button("Git Panel (Ctrl+G)").clicked() {
+                    app.show_git = true;
+                }
+                ui.end_row();
             });
 
         ui.add_space(32.0);
@@ -184,12 +243,8 @@ fn render_welcome(ui: &mut egui::Ui, app: &mut App) {
             .color(egui::Color32::from_rgb(0x94, 0xA3, 0xB8))
             .strong());
         ui.add_space(4.0);
-        ui.label(egui::RichText::new("Ctrl+O  Klasör aç    |    Ctrl+P  Hızlı dosya aç    |    Ctrl+S  Kaydet    |    Ctrl+B  Build")
-            .color(egui::Color32::from_rgb(0x64, 0x74, 0x8B))
-            .font(egui::FontId::new(12.0, egui::FontFamily::Monospace)));
-        ui.label(egui::RichText::new("F1  Yardım    |    Ctrl+Shift+P  Komut paleti    |    Ctrl+`  Terminal")
-            .color(egui::Color32::from_rgb(0x64, 0x74, 0x8B))
-            .font(egui::FontId::new(12.0, egui::FontFamily::Monospace)));
+        ui.label(egui::RichText::new("Ctrl+O  Klasör aç    |    Ctrl+P  Hızlı dosya aç    |    Ctrl+S  Kaydet    |    Ctrl+B  Build").color(egui::Color32::from_rgb(0x64, 0x74, 0x8B)).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)));
+        ui.label(egui::RichText::new("Ctrl+T  Terminal    |    Ctrl+G  Git    |    F1  Yardım").color(egui::Color32::from_rgb(0x64, 0x74, 0x8B)).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)));
     });
 }
 

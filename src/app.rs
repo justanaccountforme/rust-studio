@@ -38,6 +38,14 @@ pub struct App {
     pub(crate) edit_mode: bool,
     pub(crate) window_width: f32,
     pub(crate) window_height: f32,
+
+    // Right side panels
+    pub(crate) show_build_deploy: bool,
+    pub(crate) show_terminal: bool,
+    pub(crate) show_git: bool,
+    pub(crate) terminal_input: String,
+    pub(crate) terminal_output: String,
+    pub(crate) git_status: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,6 +91,12 @@ impl App {
             edit_mode: false,
             window_width: settings.window_width,
             window_height: settings.window_height,
+            show_build_deploy: true,
+            show_terminal: false,
+            show_git: false,
+            terminal_input: String::new(),
+            terminal_output: String::from("Rusty Studio Terminal\n$ "),
+            git_status: String::new(),
         }
     }
 
