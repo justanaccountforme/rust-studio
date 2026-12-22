@@ -2,6 +2,8 @@ use crate::App;
 use eframe::egui;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
 
 pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
     ui.horizontal(|ui| {
@@ -42,7 +44,7 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
 
     ui.separator();
 
-    // Command input - handle borrowing carefully
+    // Command input
     {
         let mut cmd_input_ref = app.terminal_input.clone();
         ui.horizontal(|ui| {
@@ -73,21 +75,19 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
                 execute_terminal_command(app);
             }
 
-            // Update the local copy
             app.terminal_input = cmd_input_ref;
         });
     }
 
     ui.add_space(4.0);
     ui.label(
-        egui::RichText::new("Enter ile çalıştır | cls ile temizle")
+        egui::RichText::new("Enter ile çalıştır | cls ile temizle | adb/git komutları desteklenir")
             .font(egui::FontId::new(10.0, egui::FontFamily::Monospace))
             .color(egui::Color32::from_rgb(0x80, 0x80, 0x80)),
     );
 }
 
 fn execute_terminal_command(app: &mut App) {
-    // Take the command first to avoid borrow issues
     let cmd = app.terminal_input.trim().to_string();
     if cmd.is_empty() {
         return;
@@ -96,7 +96,6 @@ fn execute_terminal_command(app: &mut App) {
     app.terminal_output.push_str(&format!("$ {}\n", cmd));
     app.terminal_input.clear();
 
-    // Handle built-in commands
     if cmd == "cls" || cmd == "clear" {
         app.terminal_output = String::from("Rusty Studio Terminal\n$ ");
         return;
@@ -143,50 +142,69 @@ fn execute_terminal_command(app: &mut App) {
         return;
     }
 
-    // Execute external command synchronously
-    run_external_command(app, &cmd);
+    if cmd.starts_with("adb ") {
+        run_async_command(app, &cmd);
+        return;
+    }
+
+    if cmd.starts_with("git ") {
+        run_async_command(app, &cmd);
+        return;
+    }
+
+    run_async_command(app, &cmd);
 }
 
-fn run_external_command(app: &mut App, cmd: &str) {
-    let output = if cfg!(target_os = "windows") {
-        Command::new("cmd")
-            .args(["/C", cmd])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-    } else {
-        Command::new("sh")
-            .args(["-c", cmd])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-    };
+fn run_async_command(app: &mut App, cmd: &str) {
+    app.terminal_output.push_str("[Running...]\n");
 
-    match output {
-        Ok(mut child) => {
-            let mut output_text = String::new();
+    let cmd_str = cmd.to_string();
+    let (tx, rx) = mpsc::channel();
 
-            if let Some(stdout) = child.stdout.take() {
-                let reader = BufReader::new(stdout);
-                for line in reader.lines().map_while(Result::ok) {
-                    output_text.push_str(&line);
-                    output_text.push('\n');
+    thread::spawn(move || {
+        let output = if cfg!(target_os = "windows") {
+            Command::new("cmd")
+                .args(["/C", &cmd_str])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        } else {
+            Command::new("sh")
+                .args(["-c", &cmd_str])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        };
+
+        match output {
+            Ok(mut child) => {
+                let mut output_text = String::new();
+
+                if let Some(stdout) = child.stdout.take() {
+                    let reader = BufReader::new(stdout);
+                    for line in reader.lines().map_while(Result::ok) {
+                        output_text.push_str(&line);
+                        output_text.push('\n');
+                    }
                 }
-            }
-            if let Some(stderr) = child.stderr.take() {
-                let reader = BufReader::new(stderr);
-                for line in reader.lines().map_while(Result::ok) {
-                    output_text.push_str(&line);
-                    output_text.push('\n');
+                if let Some(stderr) = child.stderr.take() {
+                    let reader = BufReader::new(stderr);
+                    for line in reader.lines().map_while(Result::ok) {
+                        output_text.push_str(&line);
+                        output_text.push('\n');
+                    }
                 }
-            }
-            let _ = child.wait();
+                let _ = child.wait();
 
-            app.terminal_output.push_str(&output_text);
-            app.terminal_output.push_str("$ ");
-        }
-        Err(e) => {
-            app.terminal_output.push_str(&format!("Error: {}\n$ ", e));
-        }
-    }
+                let _ = tx.send(output_text);
+            }
+            Err(e) => {
+                let _ = tx.send(format!("Error: {}", e));
+            }
+        };
+    });
+
+    app.terminal_rx = Some(rx);
+    app.terminal_output
+        .push_str("[Running in background...]\n$ ");
 }

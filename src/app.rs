@@ -45,6 +45,7 @@ pub struct App {
     pub(crate) show_git: bool,
     pub(crate) terminal_input: String,
     pub(crate) terminal_output: String,
+    pub(crate) terminal_rx: Option<std::sync::mpsc::Receiver<String>>,
     pub(crate) git_status: String,
 }
 
@@ -96,6 +97,7 @@ impl App {
             show_git: false,
             terminal_input: String::new(),
             terminal_output: String::from("Rusty Studio Terminal\n$ "),
+            terminal_rx: None,
             git_status: String::new(),
         }
     }
@@ -266,6 +268,23 @@ impl App {
         if finished {
             self.is_command_running = false;
             self.rx_command = None;
+        }
+    }
+
+    pub fn poll_terminal_output(&mut self) {
+        if let Some(rx) = &self.terminal_rx {
+            while let Ok(output) = rx.try_recv() {
+                // Remove the "[Running in background...]" line and replace with actual output
+                if self
+                    .terminal_output
+                    .ends_with("[Running in background...]\n$ ")
+                {
+                    self.terminal_output
+                        .truncate(self.terminal_output.len() - 30);
+                }
+                self.terminal_output.push_str(&output);
+                self.terminal_output.push_str("$ ");
+            }
         }
     }
 

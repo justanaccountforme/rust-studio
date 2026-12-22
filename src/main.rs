@@ -15,6 +15,7 @@ use eframe::egui;
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_command_output();
+        self.poll_terminal_output();
 
         if ctx.input(|i| i.key_pressed(egui::Key::P) && i.modifiers.ctrl) {
             self.show_fuzzy = true;
