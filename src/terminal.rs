@@ -48,39 +48,36 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
     ui.separator();
 
     // Command input
-    {
-        let mut cmd_input_ref = app.terminal_input.clone();
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("$")
-                    .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
-                    .color(egui::Color32::from_rgb(0x66, 0xD9, 0xEF)),
-            );
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new("$")
+                .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
+                .color(egui::Color32::from_rgb(0x66, 0xD9, 0xEF)),
+        );
 
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut cmd_input_ref)
-                    .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Komut girin..."),
-            );
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut app.terminal_input)
+                .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
+                .desired_width(f32::INFINITY)
+                .hint_text("Komut girin..."),
+        );
 
-            // Auto-focus
-            if app.terminal_input.is_empty() {
-                response.request_focus();
+        // Auto-focus
+        if app.terminal_input.is_empty() {
+            response.request_focus();
+        }
+
+        let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let run_clicked = ui.button("▶ Çalıştır").clicked();
+
+        if enter_pressed || run_clicked {
+            let cmd = app.terminal_input.trim().to_string();
+            if !cmd.is_empty() {
+                app.terminal_input.clear();
+                execute_terminal_command(app, &cmd);
             }
-
-            let enter_pressed =
-                response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let run_clicked = ui.button("▶ Çalıştır").clicked();
-
-            if enter_pressed || run_clicked {
-                app.terminal_input = cmd_input_ref.clone();
-                execute_terminal_command(app);
-            }
-
-            app.terminal_input = cmd_input_ref;
-        });
-    }
+        }
+    });
 
     ui.add_space(4.0);
     ui.label(
@@ -90,16 +87,10 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
     );
 }
 
-fn execute_terminal_command(app: &mut App) {
-    let cmd = app.terminal_input.trim().to_string();
-    if cmd.is_empty() {
-        return;
-    }
-
+fn execute_terminal_command(app: &mut App, cmd: &str) {
     app.terminal_output.push_str(&format!("$ {}\n", cmd));
-    app.terminal_input.clear();
 
-    // Built-in commands
+    // Handle built-in commands
     if cmd == "cls" || cmd == "clear" {
         app.terminal_output = String::from("Rusty Studio Terminal\n$ ");
         return;
@@ -146,23 +137,11 @@ fn execute_terminal_command(app: &mut App) {
         return;
     }
 
-    // Handle adb commands specially - run in background
-    if cmd.starts_with("adb ") {
-        run_async_command(app, &cmd);
-        return;
-    }
-
-    // Handle git commands specially - run in background
-    if cmd.starts_with("git ") {
-        run_async_command(app, &cmd);
-        return;
-    }
-
-    // Execute external command asynchronously
-    run_async_command(app, &cmd);
+    // Run external commands (adb, git, etc.) asynchronously
+    run_external_command(app, cmd);
 }
 
-fn run_async_command(app: &mut App, cmd: &str) {
+fn run_external_command(app: &mut App, cmd: &str) {
     app.terminal_output.push_str("[Running...]\n");
 
     let cmd_str = cmd.to_string();
@@ -212,7 +191,7 @@ fn run_async_command(app: &mut App, cmd: &str) {
         }
     });
 
-    // Store receiver for polling - we'll check it on next frame
+    // Store receiver for polling
     app.terminal_rx = Some(rx);
     app.terminal_output
         .push_str("[Running in background...]\n$ ");
