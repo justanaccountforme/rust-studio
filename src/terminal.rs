@@ -5,6 +5,9 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
 pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
     ui.horizontal(|ui| {
         ui.label(
@@ -26,7 +29,7 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
 
     ui.separator();
 
-    // Terminal output - readable text area
+    // Terminal output
     egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .stick_to_bottom(true)
@@ -143,11 +146,23 @@ fn execute_terminal_command(app: &mut App) {
         return;
     }
 
-    // Run external commands (adb, git, etc.) asynchronously
-    run_external_command(app, &cmd);
+    // Handle adb commands specially - run in background
+    if cmd.starts_with("adb ") {
+        run_async_command(app, &cmd);
+        return;
+    }
+
+    // Handle git commands specially - run in background
+    if cmd.starts_with("git ") {
+        run_async_command(app, &cmd);
+        return;
+    }
+
+    // Execute external command asynchronously
+    run_async_command(app, &cmd);
 }
 
-fn run_external_command(app: &mut App, cmd: &str) {
+fn run_async_command(app: &mut App, cmd: &str) {
     app.terminal_output.push_str("[Running...]\n");
 
     let cmd_str = cmd.to_string();
@@ -159,6 +174,7 @@ fn run_external_command(app: &mut App, cmd: &str) {
                 .args(["/C", &cmd_str])
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW
                 .spawn()
         } else {
             Command::new("sh")
@@ -196,7 +212,7 @@ fn run_external_command(app: &mut App, cmd: &str) {
         }
     });
 
-    // Store receiver for polling
+    // Store receiver for polling - we'll check it on next frame
     app.terminal_rx = Some(rx);
     app.terminal_output
         .push_str("[Running in background...]\n$ ");
