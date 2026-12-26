@@ -55,14 +55,21 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
                 .color(egui::Color32::from_rgb(0x66, 0xD9, 0xEF)),
         );
 
+        let mut cmd_input = app.terminal_input.clone();
+
         let response = ui.add(
-            egui::TextEdit::singleline(&mut app.terminal_input)
+            egui::TextEdit::singleline(&mut cmd_input)
                 .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
                 .desired_width(f32::INFINITY)
                 .hint_text("Komut girin..."),
         );
 
-        // Auto-focus
+        // Handle input changes
+        if response.changed() {
+            app.terminal_input = cmd_input.clone();
+        }
+
+        // Auto-focus on first render
         if app.terminal_input.is_empty() {
             response.request_focus();
         }
