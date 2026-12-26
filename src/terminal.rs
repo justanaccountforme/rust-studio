@@ -26,7 +26,7 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
 
     ui.separator();
 
-    // Terminal output
+    // Terminal output - readable text area
     egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .stick_to_bottom(true)
@@ -96,6 +96,7 @@ fn execute_terminal_command(app: &mut App) {
     app.terminal_output.push_str(&format!("$ {}\n", cmd));
     app.terminal_input.clear();
 
+    // Built-in commands
     if cmd == "cls" || cmd == "clear" {
         app.terminal_output = String::from("Rusty Studio Terminal\n$ ");
         return;
@@ -142,20 +143,11 @@ fn execute_terminal_command(app: &mut App) {
         return;
     }
 
-    if cmd.starts_with("adb ") {
-        run_async_command(app, &cmd);
-        return;
-    }
-
-    if cmd.starts_with("git ") {
-        run_async_command(app, &cmd);
-        return;
-    }
-
-    run_async_command(app, &cmd);
+    // Run external commands (adb, git, etc.) asynchronously
+    run_external_command(app, &cmd);
 }
 
-fn run_async_command(app: &mut App, cmd: &str) {
+fn run_external_command(app: &mut App, cmd: &str) {
     app.terminal_output.push_str("[Running...]\n");
 
     let cmd_str = cmd.to_string();
@@ -201,9 +193,10 @@ fn run_async_command(app: &mut App, cmd: &str) {
             Err(e) => {
                 let _ = tx.send(format!("Error: {}", e));
             }
-        };
+        }
     });
 
+    // Store receiver for polling
     app.terminal_rx = Some(rx);
     app.terminal_output
         .push_str("[Running in background...]\n$ ");
