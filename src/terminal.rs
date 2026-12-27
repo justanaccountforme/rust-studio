@@ -69,7 +69,7 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
             app.terminal_input = cmd_input.clone();
         }
 
-        // Auto-focus on first render
+        // Auto-focus
         if app.terminal_input.is_empty() {
             response.request_focus();
         }
@@ -144,7 +144,16 @@ fn execute_terminal_command(app: &mut App, cmd: &str) {
         return;
     }
 
-    // Run external commands (adb, git, etc.) asynchronously
+    if cmd.starts_with("adb ") {
+        run_external_command(app, cmd);
+        return;
+    }
+
+    if cmd.starts_with("git ") {
+        run_external_command(app, cmd);
+        return;
+    }
+
     run_external_command(app, cmd);
 }
 
