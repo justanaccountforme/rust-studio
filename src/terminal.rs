@@ -55,24 +55,12 @@ pub fn render_terminal(ui: &mut egui::Ui, app: &mut App) {
                 .color(egui::Color32::from_rgb(0x66, 0xD9, 0xEF)),
         );
 
-        let mut cmd_input = app.terminal_input.clone();
-
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut cmd_input)
+        ui.add(
+            egui::TextEdit::singleline(&mut app.terminal_input)
                 .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
                 .desired_width(f32::INFINITY)
                 .hint_text("Komut girin..."),
         );
-
-        // Handle input changes
-        if response.changed() {
-            app.terminal_input = cmd_input.clone();
-        }
-
-        // Auto-focus
-        if app.terminal_input.is_empty() {
-            response.request_focus();
-        }
 
         let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
         let run_clicked = ui.button("▶ Çalıştır").clicked();
@@ -211,4 +199,21 @@ fn run_external_command(app: &mut App, cmd: &str) {
     app.terminal_rx = Some(rx);
     app.terminal_output
         .push_str("[Running in background...]\n$ ");
+}
+
+pub fn poll_terminal_output(app: &mut App) {
+    if let Some(rx) = &app.terminal_rx {
+        while let Ok(output) = rx.try_recv() {
+            // Remove the "[Running in background...]" line
+            if app
+                .terminal_output
+                .ends_with("[Running in background...]\n$ ")
+            {
+                let len = app.terminal_output.len();
+                app.terminal_output.truncate(len - 30);
+            }
+            app.terminal_output.push_str(&output);
+            app.terminal_output.push_str("$ ");
+        }
+    }
 }
